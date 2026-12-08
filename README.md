@@ -1,20 +1,30 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Barber.Co
 
-# Run and deploy your AI Studio app
+Barber.Co is a barber studio booking and management app built with React, TypeScript, and Vite. It includes a client booking flow, barber profiles, services, and appointment management.
 
-This contains everything you need to run your app locally.
+## Requirements
 
-View your app in AI Studio: https://ai.studio/apps/447792aa-fa05-4d93-b8ea-9fdd9d0c45b5
+- Node.js 18 or later
+- npm
 
-## Run Locally
+## Local development
 
-**Prerequisites:**  Node.js
+```sh
+npm install
+npm run dev
+```
 
+Vite prints the local development URL after startup.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Checks and production build
+
+```sh
+npm run lint
+npm run build
+```
+
+Use `npm run preview` to serve the production build locally.
+
+## Data and deployment notes
+
+This version stores app data in the browser's local storage. It does not configure a shared server-side database or send real email notifications, so data is local to the browser and is not synchronized across devices.

@@ -5,6 +5,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Barber, Service, Appointment, UserProfile } from '../types';
+import { appointmentsOverlap } from '../bookingUtils';
 import { 
   Building, User, Settings2, DollarSign, Calendar, Clock, Plus, Trash2, 
   UserPlus, Mail, Phone, Edit, Activity, Scissors, CheckCircle, ShieldAlert, Sparkles, LogOut, Check, ChevronLeft, ChevronRight
@@ -170,7 +171,7 @@ export default function BarberDashboard({
   // Calendar View mode states
   const [scheduleViewMode, setScheduleViewMode] = useState<'list' | 'calendar'>('list');
   const [calendarViewMode, setCalendarViewMode] = useState<'day' | 'week' | 'month'>('month');
-  const [currentCalendarDate, setCurrentCalendarDate] = useState<Date>(new Date(2026, 4, 20)); // May 20, 2026 starting anchor
+  const [currentCalendarDate, setCurrentCalendarDate] = useState<Date>(() => new Date());
   const [selectedAptIdInCalendar, setSelectedAptIdInCalendar] = useState<string | null>(null);
 
   // Superadmin scheduling notification states
@@ -346,20 +347,29 @@ export default function BarberDashboard({
     }
 
     // Double-booking check
-    const isDoubleBooked = appointments.some(apt => 
-      apt.barberId === currentBarber.id && 
-      apt.date === walkinDate && 
-      apt.time === walkinTime &&
-      apt.status === 'booked'
-    );
+    const serviceObj = services.find(s => s.id === walkinServiceId);
+    if (!serviceObj) {
+      setWalkinError('Please select a valid service');
+      return;
+    }
+
+    const isDoubleBooked = appointments.some(apt => {
+      if (
+        apt.barberId !== currentBarber.id ||
+        apt.date !== walkinDate ||
+        (apt.status !== 'booked' && apt.status !== 'pending')
+      ) {
+        return false;
+      }
+
+      const existingDuration = services.find(service => service.id === apt.serviceId)?.duration ?? 30;
+      return appointmentsOverlap(walkinTime, serviceObj.duration, apt.time, existingDuration);
+    });
 
     if (isDoubleBooked) {
       setWalkinError(`You are already booked on ${walkinDate} at ${walkinTime}. Please select another hour.`);
       return;
     }
-
-    const serviceObj = services.find(s => s.id === walkinServiceId);
-    if (!serviceObj) return;
 
     const newApt: Appointment = {
       id: 'WK-' + Math.floor(100000 + Math.random() * 900000),
@@ -1670,7 +1680,7 @@ export default function BarberDashboard({
                             </button>
                             <button
                               type="button"
-                              onClick={() => setCurrentCalendarDate(new Date(2026, 4, 20))}
+                              onClick={() => setCurrentCalendarDate(new Date())}
                               className="px-2.5 py-1 text-[10px] font-mono border border-white/10 bg-black hover:bg-white/5 text-gray-300 hover:text-white rounded uppercase transition cursor-pointer font-bold"
                             >
                               TODAY
@@ -1726,7 +1736,7 @@ export default function BarberDashboard({
                             <div className="grid grid-cols-7 gap-1 text-xs">
                               {daysInGrid.map((cell, idx) => {
                                 const dayAppointments = getAppointmentsForDate(cell.date);
-                                const isToday = isSameDayStr(cell.date, new Date(2026, 4, 20));
+                                const isToday = isSameDayStr(cell.date, new Date());
                                 return (
                                   <div
                                     key={idx}
@@ -1798,7 +1808,7 @@ export default function BarberDashboard({
                             {/* Week column headers */}
                             <div className="grid grid-cols-7 border-b border-white/5 bg-[#101010] py-2 text-center font-mono text-[10px] font-bold">
                               {weekDays.map((date, index) => {
-                                const isToday = isSameDayStr(date, new Date(2026, 4, 20));
+                                const isToday = isSameDayStr(date, new Date());
                                 return (
                                   <div 
                                     key={index}

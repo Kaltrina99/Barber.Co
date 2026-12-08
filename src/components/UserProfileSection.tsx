@@ -256,10 +256,9 @@ export default function UserProfileSection({
     );
   }, [currentUser, appointments]);
 
-  // Segment user appointments into past and upcoming (May 20, 2026 is anchor)
-  const anchorDate = new Date('2026-05-20T10:50:00Z');
-
+  // Segment user appointments into past and upcoming.
   const { upcomingBookings, pastBookings } = React.useMemo(() => {
+    const anchorDate = new Date();
     const upcoming: Appointment[] = [];
     const past: Appointment[] = [];
 

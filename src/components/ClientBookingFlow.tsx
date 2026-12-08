@@ -5,6 +5,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Barber, Service, Appointment, UserProfile } from '../types';
+import { appointmentsOverlap, formatLocalDate } from '../bookingUtils';
 import { 
   User, Check, Clock, ChevronRight, ChevronLeft, Calendar as CalendarIcon, 
   Sparkles, DollarSign, CalendarCheck, Phone, Mail, Award, AlertCircle, ShieldCheck
@@ -63,21 +64,25 @@ export default function ClientBookingFlow({
     return emailLower === 'kaltrina99a@gmail.com' || emailLower.includes('google') || emailLower.includes('kale') || emailLower.includes('kaltrina') || emailLower.includes('kal');
   }, [currentUser]);
 
-  // Month-view calendar selectors (May = 4, June = 5)
-  const [calMonth, setCalMonth] = useState<number>(4);
-
-  const calMonthName = useMemo(() => {
-    const months = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December'
-    ];
-    return months[calMonth];
-  }, [calMonth]);
+  const [calMonth, setCalMonth] = useState<Date>(() => {
+    const today = new Date();
+    return new Date(today.getFullYear(), today.getMonth(), 1);
+  });
+  const today = new Date();
+  const currentMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  const maxBookingDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 13);
+  const lastBookingMonth = new Date(maxBookingDate.getFullYear(), maxBookingDate.getMonth(), 1);
+  const calMonthName = calMonth.toLocaleDateString('en-US', { month: 'long' });
 
   const monthWeeks = useMemo(() => {
-    const calYear = 2026;
-    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
-    const firstWeekday = new Date(calYear, calMonth, 1).getDay();
+    const calYear = calMonth.getFullYear();
+    const month = calMonth.getMonth();
+    const daysInMonth = new Date(calYear, month + 1, 0).getDate();
+    const firstWeekday = new Date(calYear, month, 1).getDay();
+    const now = new Date();
+    const baseToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const maxFutureDate = new Date(baseToday);
+    maxFutureDate.setDate(maxFutureDate.getDate() + 13);
 
     const cells = [];
     // Padding
@@ -86,17 +91,10 @@ export default function ClientBookingFlow({
     }
     // Real Days
     for (let d = 1; d <= daysInMonth; d++) {
-      const dayStr = d.toString().padStart(2, '0');
-      const monthStr = (calMonth + 1).toString().padStart(2, '0');
-      const yyyymmdd = `2026-${monthStr}-${dayStr}`;
-      
-      const dateVal = new Date(`${yyyymmdd}T00:00:00`);
+      const dateVal = new Date(calYear, month, d);
+      const yyyymmdd = formatLocalDate(dateVal);
       const isSunday = dateVal.getDay() === 0;
-      
-      const baseToday = new Date('2026-05-20T00:00:00');
-      const maxFutureDate = new Date('2026-05-20T00:00:00');
-      maxFutureDate.setDate(baseToday.getDate() + 13); // 13 further days (14 total)
-      
+
       const isPast = dateVal < baseToday;
       const isTooFar = dateVal > maxFutureDate;
       const isSelectable = !isPast && !isTooFar && !isSunday;
@@ -142,11 +140,11 @@ export default function ClientBookingFlow({
     }
   }, [currentUser]);
 
-  // Generate next 14 booking days starting from Today (excluding Sundays maybe, or showing all days)
+  // Generate the next 14 booking days, excluding Sundays.
   const availableDates = useMemo(() => {
     const dates = [];
-    // Anchor current date to the provided local time: 2026-05-20
-    const today = new Date('2026-05-20T10:35:09Z'); 
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     
     for (let i = 0; i < 14; i++) {
       const nextDay = new Date(today);
@@ -155,7 +153,7 @@ export default function ClientBookingFlow({
       const dayOfWeek = nextDay.toLocaleDateString('en-US', { weekday: 'long' });
       const dayOfMonth = nextDay.getDate();
       const monthName = nextDay.toLocaleDateString('en-US', { month: 'short' });
-      const yyyymmdd = nextDay.toISOString().split('T')[0];
+      const yyyymmdd = formatLocalDate(nextDay);
       
       dates.push({
         weekday: dayOfWeek,
@@ -168,13 +166,13 @@ export default function ClientBookingFlow({
     return dates;
   }, []);
 
-  // Set default date to today or first available non-Sunday
-  useState(() => {
+  React.useEffect(() => {
+    if (selectedDate) return;
     const firstNonSunday = availableDates.find(d => !d.isSunday);
     if (firstNonSunday) {
       setSelectedDate(firstNonSunday.yyyymmdd);
     }
-  });
+  }, [availableDates, selectedDate]);
 
   // Calculate dynamic slots for the selected Barber on the selected Date
   const availableTimeSlots = useMemo(() => {
@@ -184,6 +182,9 @@ export default function ClientBookingFlow({
     const { start, end } = selectedBarber.workingHours;
     const [startHour, startMin] = start.split(':').map(Number);
     const [endHour, endMin] = end.split(':').map(Number);
+    const now = new Date();
+    const isToday = selectedDate === formatLocalDate(now);
+    const currentTime = now.getHours() * 60 + now.getMinutes();
     
     const slots: string[] = [];
     let currentHour = startHour;
@@ -192,7 +193,14 @@ export default function ClientBookingFlow({
     while (currentHour < endHour || (currentHour === endHour && currentMin < endMin)) {
       const formattedHour = currentHour.toString().padStart(2, '0');
       const formattedMin = currentMin.toString().padStart(2, '0');
-      slots.push(`${formattedHour}:${formattedMin}`);
+      const slotStart = currentHour * 60 + currentMin;
+      const slotEnd = endHour * 60 + endMin;
+      if (
+        (!isToday || slotStart > currentTime) &&
+        slotStart + (selectedService?.duration ?? 30) <= slotEnd
+      ) {
+        slots.push(`${formattedHour}:${formattedMin}`);
+      }
       
       // Advance by 30 minutes
       currentMin += 30;
@@ -203,7 +211,7 @@ export default function ClientBookingFlow({
     }
     
     return slots;
-  }, [selectedBarber]);
+  }, [selectedBarber, selectedDate, selectedService]);
 
   // Find standard booked slots on selected barber on selected date to flag as taken
   const bookedSlots = useMemo(() => {
@@ -215,8 +223,18 @@ export default function ClientBookingFlow({
       (apt.status === 'booked' || apt.status === 'pending')
     );
     
-    return new Set(matchedAppointments.map(apt => apt.time));
-  }, [selectedBarber, selectedDate, appointments]);
+    return new Set(availableTimeSlots.filter(time =>
+      matchedAppointments.some(apt => {
+        const existingDuration = services.find(service => service.id === apt.serviceId)?.duration ?? 30;
+        return appointmentsOverlap(
+          time,
+          selectedService?.duration ?? 30,
+          apt.time,
+          existingDuration
+        );
+      })
+    ));
+  }, [selectedBarber, selectedDate, selectedService, availableTimeSlots, appointments, services]);
 
   // Services offered by the active barber explicitly
   const filteredServices = useMemo(() => {
@@ -239,6 +257,24 @@ export default function ClientBookingFlow({
     e.preventDefault();
     if (!validateForm()) return;
     if (!selectedBarber || !selectedService || !selectedDate || !selectedTime) return;
+
+    const hasConflictingAppointment = appointments.some(apt => {
+      if (
+        apt.barberId !== selectedBarber.id ||
+        apt.date !== selectedDate ||
+        (apt.status !== 'booked' && apt.status !== 'pending')
+      ) {
+        return false;
+      }
+
+      const existingDuration = services.find(service => service.id === apt.serviceId)?.duration ?? 30;
+      return appointmentsOverlap(selectedTime, selectedService.duration, apt.time, existingDuration);
+    });
+
+    if (hasConflictingAppointment) {
+      setFormErrors({ booking: 'That time was just booked. Go back and choose another available time.' });
+      return;
+    }
 
     // Create unique ID
     const appointmentId = 'APT-' + Math.floor(100000 + Math.random() * 900000);
@@ -511,10 +547,10 @@ export default function ClientBookingFlow({
                      <div className="flex items-center gap-2">
                        <button
                          type="button"
-                         disabled={calMonth === 4}
-                         onClick={() => setCalMonth(4)}
+                         disabled={calMonth.getTime() <= currentMonth.getTime()}
+                         onClick={() => setCalMonth(new Date(calMonth.getFullYear(), calMonth.getMonth() - 1, 1))}
                          className={`p-1.5 border border-white/5 rounded-lg transition ${
-                           calMonth === 4 
+                           calMonth.getTime() <= currentMonth.getTime()
                              ? 'opacity-20 cursor-not-allowed' 
                              : 'hover:bg-amber-500 hover:text-black cursor-pointer text-gray-400'
                          }`}
@@ -522,14 +558,14 @@ export default function ClientBookingFlow({
                          <ChevronLeft className="w-4 h-4" />
                        </button>
                        <span className="text-xs font-mono uppercase tracking-widest text-[#e0e0e0] font-bold min-w-[100px] text-center">
-                         {calMonthName} 2026
+                         {calMonthName} {calMonth.getFullYear()}
                        </span>
                        <button
                          type="button"
-                         disabled={calMonth === 5}
-                         onClick={() => setCalMonth(5)}
+                         disabled={calMonth.getTime() >= lastBookingMonth.getTime()}
+                         onClick={() => setCalMonth(new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1))}
                          className={`p-1.5 border border-white/5 rounded-lg transition ${
-                           calMonth === 5 
+                           calMonth.getTime() >= lastBookingMonth.getTime()
                              ? 'opacity-20 cursor-not-allowed' 
                              : 'hover:bg-amber-500 hover:text-black cursor-pointer text-gray-400'
                          }`}
@@ -794,6 +830,11 @@ export default function ClientBookingFlow({
                 </div>
 
                 <form onSubmit={handleBookingSubmit} className="space-y-4 max-w-xl mx-auto" id="booking-contact-form">
+                  {formErrors.booking && (
+                    <p role="alert" className="text-sm text-red-400 bg-red-950/10 border border-red-500/10 rounded p-3">
+                      {formErrors.booking}
+                    </p>
+                  )}
                   {/* Name field */}
                   <div className="space-y-1.5">
                     <label htmlFor="client-name-input" className="text-xs font-mono text-gray-400 uppercase tracking-widest block">
